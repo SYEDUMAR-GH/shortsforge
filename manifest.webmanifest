@@ -1,0 +1,20 @@
+{
+  "name": "ShortsForge — Vertical Video Clipper & Editor",
+  "short_name": "ShortsForge",
+  "description": "Mobile-first YouTube Shorts video clipper, real-time Web Audio voice changer, multi-language captioner & MP4 exporter.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#09090d",
+  "theme_color": "#09090d",
+  "categories": ["video", "multimedia", "utilities"],
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "192x192 512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
