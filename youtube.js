@@ -2,7 +2,7 @@
    Keep the existing app.js unchanged. Set API_BASE after deploying the Render backend. */
 (() => {
   "use strict";
-  const API_BASE = "https://YOUR-RENDER-SERVICE.onrender.com";
+  const API_BASE = "https://shortsforge-api.onrender.com";
   const $ = (id) => document.getElementById(id);
   const status = (message, error=false) => {
     const el=$("ytStatus");
