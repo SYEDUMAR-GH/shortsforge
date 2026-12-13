@@ -1,26 +1,104 @@
 
-/* ShortsForge YouTube importer */
+/* ShortsForge YouTube to Shorts integration */
 (() => {
   "use strict";
 
   const API_BASE = "https://shortsforge-6e81.onrender.com";
-
   const $ = (id) => document.getElementById(id);
 
-  function mount() {
-    if ($("youtubeImportCard")) return;
+  function status(message, error = false) {
+    const el = $("ytStatus");
+    if (el) {
+      el.textContent = message;
+      el.style.color = error ? "#fca5a5" : "#86efac";
+    }
+  }
 
-    // Prefer Export tab. If unavailable, show the card in the editor.
+  async function createShorts() {
+    const url = $("ytUrl").value.trim();
+    const duration = Number($("ytDuration").value);
+    const count = Number($("ytCount").value);
+    const button = $("ytCreateBtn");
+
+    if (!/^https?:\/\/(www\.)?(youtube\.com|youtu\.be)\//i.test(url)) {
+      status("Please enter a valid YouTube URL.", true);
+      return;
+    }
+
+    button.disabled = true;
+    status("Processing video. Please wait and keep this page open...");
+
+    $("ytResults").replaceChildren();
+
+    try {
+      const response = await fetch(`${API_BASE}/clip`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          url: url,
+          duration: duration,
+          count: count
+        })
+      });
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        throw new Error(
+          data.detail || `Server error: ${response.status}`
+        );
+      }
+
+      const clips = data.clips || [];
+
+      if (!clips.length) {
+        throw new Error(data.message || "No clips were returned.");
+      }
+
+      const results = $("ytResults");
+
+      clips.forEach((clip, index) => {
+        const row = document.createElement("div");
+        row.className = "yt-result";
+
+        const label = document.createElement("span");
+        label.textContent =
+          `${clip.name || `Short ${index + 1}`} — ${clip.duration}s`;
+
+        const link = document.createElement("a");
+        link.href = `${API_BASE}${clip.download_url}`;
+        link.textContent = "Download MP4";
+        link.className = "btn btn-primary btn-sm";
+        link.download = `shortsforge-short-${index + 1}.mp4`;
+        link.target = "_blank";
+        link.rel = "noopener";
+
+        row.append(label, link);
+        results.append(row);
+      });
+
+      status(`Success! ${clips.length} Shorts created. Download them below.`);
+
+    } catch (error) {
+      status(error.message || "Video processing failed.", true);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  function mount() {
     const host =
       $("panel-export") ||
       document.querySelector(".editor-col");
 
-    if (!host) return;
+    if (!host || $("youtubeImportCard")) return;
 
     const card = document.createElement("section");
     card.id = "youtubeImportCard";
     card.className = "card";
-    card.style.marginTop = "10px";
+    card.style.marginTop = "14px";
 
     card.innerHTML = `
       <div class="card-header">
@@ -29,14 +107,17 @@
       </div>
 
       <p class="field-label">
-        Paste a link to a video you own or are authorized to edit.
+        Paste a YouTube video link that you own or are authorized to edit.
       </p>
 
       <div class="field">
         <label class="field-label" for="ytUrl">YouTube video URL</label>
-        <input id="ytUrl" class="input" type="url"
+        <input
+          id="ytUrl"
+          class="input"
+          type="url"
           placeholder="https://www.youtube.com/watch?v=..."
-          autocomplete="url">
+        >
       </div>
 
       <div class="grid-2">
@@ -53,81 +134,42 @@
         <div class="field">
           <label class="field-label" for="ytCount">Number of clips</label>
           <select id="ytCount">
-            <option value="3">3</option>
-            <option value="5" selected>5</option>
-            <option value="8">8</option>
-            <option value="10">10</option>
+            <option value="3">3 clips</option>
+            <option value="5" selected>5 clips</option>
+            <option value="8">8 clips</option>
+            <option value="10">10 clips</option>
           </select>
         </div>
       </div>
 
-      <button id="ytCreateBtn" class="btn btn-primary"
-        type="button" style="width:100%">
-        Connect & Test Backend
+      <button
+        id="ytCreateBtn"
+        class="btn btn-primary"
+        type="button"
+        style="width:100%"
+      >
+        Create Shorts
       </button>
 
-      <p id="ytStatus" class="field-label" role="status"
-        aria-live="polite">
-        Ready to connect to ShortsForge API.
+      <p
+        id="ytStatus"
+        class="field-label"
+        role="status"
+        aria-live="polite"
+      >
+        Ready. Paste your video URL to begin.
       </p>
 
       <div id="ytResults" class="captions-list"></div>
 
       <p class="field-label">
-        Current version: backend connection test only.
-        Actual video downloading, clipping and AI highlight selection
-        have not yet been implemented.
+        Clips are evenly spaced. Processing requires an internet connection.
+        Download your clips promptly because temporary server storage is used.
       </p>
     `;
 
     host.append(card);
-
-    $("ytCreateBtn").addEventListener("click", testBackend);
-  }
-
-  async function testBackend() {
-    const url = $("ytUrl").value.trim();
-    const duration = Number($("ytDuration").value);
-    const count = Number($("ytCount").value);
-    const status = $("ytStatus");
-    const button = $("ytCreateBtn");
-
-    if (!/^https?:\/\/(www\.)?(youtube\.com|youtu\.be)\//i.test(url)) {
-      status.textContent = "Please enter a valid YouTube URL.";
-      return;
-    }
-
-    button.disabled = true;
-    status.textContent = "Connecting to Render backend...";
-
-    try {
-      const response = await fetch(`${API_BASE}/clip`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          url: url,
-          duration: duration,
-          count: count
-        })
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.detail || `Server error: ${response.status}`);
-      }
-
-      status.textContent =
-        "Backend connected successfully! " +
-        (data.message || "API is responding.");
-
-    } catch (error) {
-      status.textContent = "Connection error: " + error.message;
-    } finally {
-      button.disabled = false;
-    }
+    $("ytCreateBtn").addEventListener("click", createShorts);
   }
 
   if (document.readyState === "loading") {
