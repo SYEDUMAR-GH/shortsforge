@@ -494,4 +494,165 @@
     $('timelineScroll').addEventListener('click', (e) => {
       const total = totalDuration();
       if (!total) return;
-      const rect = $
+      const rect = $('timelineTrack').getBoundingClientRect();
+      pauseVideo();
+      state.playhead = (Math.max(0, Math.min(rect.width, e.clientX - rect.left)) / Math.max(1, rect.width)) * total;
+      syncVideo();
+      renderPreview();
+    });
+
+    $('setStartBtn').addEventListener('click', () => {
+      const clip = selectedClip(), loc = locateTime(state.playhead);
+      if (!clip || !loc || loc.clip.id !== clip.id) return;
+      clip.start = Math.max(0, Math.min(loc.sourceTime, (clip.end ?? clip.duration) - 0.1));
+      renderTimeline(); renderPreview(); showToast(`Start: ${clip.start.toFixed(1)}s`);
+    });
+
+    $('setEndBtn').addEventListener('click', () => {
+      const clip = selectedClip(), loc = locateTime(state.playhead);
+      if (!clip || !loc || loc.clip.id !== clip.id) return;
+      clip.end = Math.min(clip.duration, Math.max(loc.sourceTime, (clip.start ?? 0) + 0.1));
+      renderTimeline(); renderPreview(); showToast(`End: ${clip.end.toFixed(1)}s`);
+    });
+
+    $('trimStartRange').addEventListener('input', () => {
+      const clip = selectedClip();
+      if (!clip) return;
+      clip.start = Math.min(parseFloat($('trimStartRange').value), (clip.end ?? clip.duration) - 0.1);
+      renderTimeline(); renderPreview();
+    });
+
+    $('trimEndRange').addEventListener('input', () => {
+      const clip = selectedClip();
+      if (!clip) return;
+      clip.end = Math.max(parseFloat($('trimEndRange').value), (clip.start ?? 0) + 0.1);
+      renderTimeline(); renderPreview();
+    });
+
+    $('splitBtn').addEventListener('click', () => {
+      const clip = selectedClip(), loc = locateTime(state.playhead);
+      if (!clip || !loc || loc.clip.id !== clip.id) return;
+      const cut = loc.sourceTime, start = clip.start ?? 0, end = clip.end ?? clip.duration;
+      if (cut <= start + 0.15 || cut >= end - 0.15) return showToast('Move playhead inside the clip first');
+      const rightClip = { ...clip, id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, start: cut, end };
+      clip.end = cut;
+      state.clips.splice(state.clips.findIndex((c) => c.id === clip.id) + 1, 0, rightClip);
+      renderTimeline(); renderPreview(); showToast('Clip split');
+    });
+
+    $('moveLeftBtn').addEventListener('click', () => {
+      const idx = state.clips.findIndex((c) => c.id === state.selectedClipId);
+      if (idx > 0) { const [item] = state.clips.splice(idx, 1); state.clips.splice(idx - 1, 0, item); renderTimeline(); renderPreview(); }
+    });
+
+    $('moveRightBtn').addEventListener('click', () => {
+      const idx = state.clips.findIndex((c) => c.id === state.selectedClipId);
+      if (idx >= 0 && idx < state.clips.length - 1) { const [item] = state.clips.splice(idx, 1); state.clips.splice(idx + 1, 0, item); renderTimeline(); renderPreview(); }
+    });
+
+    $('deleteClipBtn').addEventListener('click', () => {
+      const idx = state.clips.findIndex((c) => c.id === state.selectedClipId);
+      if (idx < 0) return;
+      const [removed] = state.clips.splice(idx, 1);
+      if (removed?.url) URL.revokeObjectURL(removed.url);
+      state.selectedClipId = state.clips[Math.min(idx, state.clips.length - 1)]?.id || null;
+      state.playhead = 0;
+      syncVideo(); renderTimeline(); renderPreview(); showToast('Clip deleted');
+    });
+
+    document.querySelectorAll('[data-aspect]').forEach((b) => b.addEventListener('click', () => setAspect(b.dataset.aspect)));
+    $('bgBlurToggle').addEventListener('change', (e) => { state.bgBlur = e.target.checked; renderPreview(); });
+    $('bgBlurRange').addEventListener('input', (e) => { state.bgBlurPx = Number(e.target.value); $('bgBlurVal').textContent = `${state.bgBlurPx}px`; renderPreview(); });
+    $('brightnessRange').addEventListener('input', (e) => { state.brightness = Number(e.target.value); syncFilterInputs(); renderPreview(); });
+    $('contrastRange').addEventListener('input', (e) => { state.contrast = Number(e.target.value); syncFilterInputs(); renderPreview(); });
+    $('saturationRange').addEventListener('input', (e) => { state.saturation = Number(e.target.value); syncFilterInputs(); renderPreview(); });
+
+    document.querySelectorAll('[data-preset]').forEach((b) => b.addEventListener('click', () => {
+      const p = COLOR_PRESETS[b.dataset.preset] || COLOR_PRESETS.normal;
+      Object.assign(state, p);
+      syncFilterInputs(); renderPreview();
+    }));
+
+    $('resetLookBtn').addEventListener('click', () => {
+      setAspect('9:16');
+      Object.assign(state, { bgBlur: true, bgBlurPx: 18, brightness: 100, contrast: 100, saturation: 100 });
+      $('bgBlurToggle').checked = true; $('bgBlurRange').value = 18; $('bgBlurVal').textContent = '18px';
+      syncFilterInputs(); renderPreview();
+    });
+
+    $('muteAudioToggle').addEventListener('change', (e) => { state.muteAudio = e.target.checked; applyAudioSettings(); });
+    $('volumeRange').addEventListener('input', (e) => { state.volume = Number(e.target.value); $('volumeVal').textContent = `${state.volume}%`; applyAudioSettings(); });
+    $('speedRange').addEventListener('input', (e) => { state.speed = Number(e.target.value); $('speedVal').textContent = `${state.speed.toFixed(2).replace(/\.00$/, '.0')}x`; applyAudioSettings(); });
+    $('voicePresetSelect').addEventListener('change', (e) => {
+      state.voicePreset = e.target.value;
+      state.pitch = state.voicePreset === 'chipmunk' ? 4 : state.voicePreset === 'deep' ? -4 : 0;
+      $('pitchRange').value = state.pitch; $('pitchVal').textContent = `${state.pitch} st`;
+      applyAudioSettings();
+    });
+    $('pitchRange').addEventListener('input', (e) => { state.pitch = Number(e.target.value); $('pitchVal').textContent = `${state.pitch} st`; applyAudioSettings(); });
+    $('resetVoiceBtn').addEventListener('click', () => {
+      Object.assign(state, { muteAudio: false, volume: 100, speed: 1.0, voicePreset: 'natural', pitch: 0 });
+      $('muteAudioToggle').checked = false; $('volumeRange').value = 100; $('speedRange').value = 1.0;
+      $('voicePresetSelect').value = 'natural'; $('pitchRange').value = 0;
+      $('volumeVal').textContent = '100%'; $('speedVal').textContent = '1.0x'; $('pitchVal').textContent = '0 st';
+      applyAudioSettings();
+    });
+
+    $('captionSizeRange').addEventListener('input', (e) => { $('captionSizeVal').textContent = `${e.target.value}px`; });
+    $('useCurrentTimeCaptionBtn').addEventListener('click', () => {
+      const t = Number(state.playhead.toFixed(1));
+      $('captionStartInput').value = t;
+      $('captionEndInput').value = Math.max(t + 1, Number((t + 3).toFixed(1)));
+    });
+    $('addCaptionBtn').addEventListener('click', () => {
+      const text = $('captionTextInput').value.trim();
+      if (!text) return showToast('Type caption text first');
+      const start = Math.max(0, parseFloat($('captionStartInput').value) || 0);
+      const end = Math.max(start + 0.2, parseFloat($('captionEndInput').value) || start + 3);
+      state.captions.push({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        text, start, end,
+        pos: $('captionPosSelect').value,
+        size: Number($('captionSizeRange').value) || 42,
+        color: $('captionColorInput').value,
+        bg: $('captionBgInput').value
+      });
+      $('captionTextInput').value = '';
+      renderCaptions(); renderPreview(); showToast('Caption added');
+    });
+
+    $('startExportBtn').addEventListener('click', runExport);
+    $('cancelExportBtn').addEventListener('click', () => { state.cancelExport = true; });
+    window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); state.deferredInstallPrompt = e; });
+    $('installBtn').addEventListener('click', async () => {
+      if (!state.deferredInstallPrompt) return showToast('Open browser menu → Add to Home screen');
+      state.deferredInstallPrompt.prompt();
+      await state.deferredInstallPrompt.userChoice.catch(() => {});
+      state.deferredInstallPrompt = null;
+    });
+  }
+
+  function boot() {
+    const badge = $('codecBadge');
+    try {
+      state.supportedMime = pickMime();
+      if (state.supportedMime.includes('mp4')) { badge.textContent = 'MP4 Ready'; badge.classList.add('mp4'); }
+      else if (state.supportedMime.includes('webm')) { badge.textContent = 'WebM Ready'; badge.classList.add('webm'); }
+      else { badge.textContent = 'Preview'; }
+    } catch (_) { badge.textContent = 'Preview'; }
+
+    bindUI();
+    renderTimeline();
+    renderCaptions();
+    renderPreview();
+
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+    }
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})();
+
+      
